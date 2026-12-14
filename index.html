@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>提货单 Delivery Order</title>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<style>
+  :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#d9d9de; --accent:#1f4e79; --bg:#f4f4f6; --danger:#b3261e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif; background:var(--bg); color:var(--ink); }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 20px 16px 60px; }
+  .card { background:#fff; border-radius:12px; padding:22px; box-shadow:0 1px 3px rgba(0,0,0,.06); margin-bottom:16px; }
+  h1 { margin:0 0 4px; font-size:24px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:16px; }
+  label { display:block; font-size:13px; color:var(--muted); margin-bottom:6px; }
+  input, textarea { width:100%; padding:10px 12px; font-size:16px; border:1px solid var(--line); border-radius:8px; font-family:inherit; }
+  input:focus, textarea:focus { outline:2px solid var(--accent); outline-offset:-1px; border-color:transparent; }
+  .row { display:grid; grid-template-columns: 1fr 1fr; gap:14px; margin-bottom:14px; }
+  .row.one { grid-template-columns: 1fr; }
+  @media (max-width:600px){ .row { grid-template-columns:1fr; } }
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:left; font-size:13px; color:var(--muted); font-weight:500; padding:6px 4px; border-bottom:1px solid var(--line); }
+  td { padding:6px 4px; vertical-align:top; }
+  td.no { width:32px; color:var(--muted); padding-top:16px; text-align:center; }
+  td.qty { width:90px; } td.unit { width:90px; } td.del { width:40px; }
+  .btn { border:0; border-radius:8px; padding:11px 18px; font-size:15px; cursor:pointer; font-family:inherit; }
+  .btn.primary { background:var(--accent); color:#fff; }
+  .btn.ghost { background:#eef1f5; color:var(--accent); }
+  .btn.wa { background:#25D366; color:#fff; }
+  .btn.x { background:none; color:var(--danger); font-size:20px; padding:6px 8px; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .sigbox { border:1.5px dashed var(--line); border-radius:10px; background:#fcfcfd; position:relative; touch-action:none; }
+  .sigbox canvas { display:block; width:100%; height:200px; cursor:crosshair; }
+  .sighint { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#b8b8bf; pointer-events:none; font-size:15px; }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end; }
+  .err { color:var(--danger); font-size:14px; min-height:20px; margin:8px 0; }
+  .company { font-size:13px; }
+  .company input { font-size:14px; padding:8px 10px; }
+
+  /* Hidden PDF layout */
+  #pdfDoc { position:fixed; left:-10000px; top:0; width:794px; background:#fff; padding:56px 60px; color:#000; font-family:"Microsoft YaHei","PingFang SC","Segoe UI",sans-serif; }
+  #pdfDoc .hd { text-align:center; border-bottom:2px solid #000; padding-bottom:12px; margin-bottom:18px; }
+  #pdfDoc .co { font-size:20px; font-weight:700; }
+  #pdfDoc .ti { font-size:26px; font-weight:700; letter-spacing:6px; margin-top:6px; }
+  #pdfDoc .ti small { display:block; font-size:13px; letter-spacing:2px; font-weight:400; }
+  #pdfDoc .meta { display:grid; grid-template-columns:1fr 1fr; gap:8px 24px; font-size:15px; margin-bottom:18px; }
+  #pdfDoc .meta b { display:inline-block; min-width:120px; }
+  #pdfDoc table { border:1px solid #000; }
+  #pdfDoc th, #pdfDoc td { border:1px solid #000; padding:8px 10px; font-size:14px; color:#000; }
+  #pdfDoc th { background:#eee; font-weight:700; }
+  #pdfDoc .notes { margin-top:14px; font-size:14px; white-space:pre-wrap; }
+  #pdfDoc .sign { margin-top:40px; display:flex; justify-content:flex-end; }
+  #pdfDoc .sign .box { width:300px; text-align:center; }
+  #pdfDoc .sign img { width:300px; height:120px; object-fit:contain; border-bottom:1px solid #000; }
+  #pdfDoc .sign .lbl { font-size:13px; margin-top:6px; }
+  #pdfDoc .decl { font-size:12px; color:#333; margin-top:24px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>提货单 <span style="font-weight:400;color:var(--muted);font-size:18px">Delivery Order</span></h1>
+    <div class="sub">填写资料 → 客户签名 → 保存 PDF</div>
+
+    <div class="row one company">
+      <div><label>公司名称 Company name (自动记住 / remembered)</label><input id="company" placeholder="Your company name"></div>
+    </div>
+    <div class="row">
+      <div><label>单号 DO No.</label><input id="doNo"></div>
+      <div><label>日期 Date *</label><input id="date" type="date"></div>
+    </div>
+    <div class="row">
+      <div><label>客户名称 Customer name *</label><input id="customer" placeholder="客户名称"></div>
+      <div><label>电话 Phone</label><input id="phone" type="tel" placeholder="选填 optional"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <label style="font-size:15px;color:var(--ink);font-weight:600">货品 Items *</label>
+    <table>
+      <thead><tr><th>#</th><th>货品 Item</th><th>数量 Qty</th><th>单位 Unit</th><th></th></tr></thead>
+      <tbody id="items"></tbody>
+    </table>
+    <div style="margin-top:10px"><button class="btn ghost" id="addRow">+ 添加货品 Add item</button></div>
+    <div style="margin-top:14px"><label>备注 Remarks</label><textarea id="remarks" rows="2" placeholder="选填 optional"></textarea></div>
+  </div>
+
+  <div class="card">
+    <label style="font-size:15px;color:var(--ink);font-weight:600">客户签名 Customer signature *</label>
+    <div class="sigbox"><canvas id="sig"></canvas><div class="sighint" id="sigHint">请在此签名 Sign here</div></div>
+    <div class="actions" style="margin-top:10px"><button class="btn ghost" id="clearSig">清除签名 Clear</button></div>
+  </div>
+
+  <div class="err" id="err"></div>
+  <div class="actions">
+    <button class="btn ghost" id="newDo">新单 New</button>
+    <button class="btn primary" id="savePdf">保存 PDF Save PDF</button>
+    <button class="btn wa" id="sharePdf">分享 WhatsApp</button>
+  </div>
+</div>
+
+<div id="pdfDoc"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+function todayStr(){ const d=new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
+function genDoNo(){ const d=new Date(); return `DO${String(d.getFullYear()).slice(2)}${pad(d.getMonth()+1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`; }
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+// Company name memory
+$('company').value = localStorage.getItem('do_company') || '';
+$('company').addEventListener('input', e => localStorage.setItem('do_company', e.target.value));
+
+// Items
+function renumber(){ [...$('items').rows].forEach((r,i)=> r.cells[0].textContent = i+1); }
+function addRow(item='', qty='', unit=''){
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td class="no"></td>
+    <td><input class="i-name" placeholder="货品名称"></td>
+    <td class="qty"><input class="i-qty" inputmode="decimal"></td>
+    <td class="unit"><input class="i-unit" placeholder="pcs"></td>
+    <td class="del"><button class="btn x" title="删除 Remove">×</button></td>`;
+  tr.querySelector('.i-name').value=item; tr.querySelector('.i-qty').value=qty; tr.querySelector('.i-unit').value=unit;
+  tr.querySelector('.btn.x').onclick = () => { if ($('items').rows.length>1){ tr.remove(); renumber(); } else { tr.querySelectorAll('input').forEach(i=>i.value=''); } };
+  $('items').appendChild(tr); renumber();
+  return tr;
+}
+$('addRow').onclick = () => addRow().querySelector('.i-name').focus();
+
+// Signature pad
+const canvas = $('sig'), ctx = canvas.getContext('2d');
+let drawing=false, hasSig=false, last=null;
+function sizeCanvas(){
+  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio||1;
+  const keep = hasSig ? canvas.toDataURL() : null;
+  canvas.width = r.width*dpr; canvas.height = r.height*dpr;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.lineWidth=2.4; ctx.lineCap='round'; ctx.lineJoin='round'; ctx.strokeStyle='#000';
+  if (keep){ const img=new Image(); img.onload=()=>ctx.drawImage(img,0,0,r.width,r.height); img.src=keep; }
+}
+function pos(e){ const r=canvas.getBoundingClientRect(); return {x:e.clientX-r.left, y:e.clientY-r.top}; }
+canvas.addEventListener('pointerdown', e => { drawing=true; last=pos(e); canvas.setPointerCapture(e.pointerId);
+  ctx.beginPath(); ctx.arc(last.x,last.y,1.2,0,Math.PI*2); ctx.fillStyle='#000'; ctx.fill(); markSigned(); e.preventDefault(); });
+canvas.addEventListener('pointermove', e => { if(!drawing) return; const p=pos(e);
+  ctx.beginPath(); ctx.moveTo(last.x,last.y); ctx.lineTo(p.x,p.y); ctx.stroke(); last=p; e.preventDefault(); });
+['pointerup','pointercancel','pointerleave'].forEach(ev => canvas.addEventListener(ev, ()=> drawing=false));
+function markSigned(){ hasSig=true; $('sigHint').style.display='none'; }
+function clearSig(){ ctx.clearRect(0,0,canvas.width,canvas.height); hasSig=false; $('sigHint').style.display=''; }
+$('clearSig').onclick = clearSig;
+window.addEventListener('resize', sizeCanvas);
+
+// Reset form
+function resetForm(){
+  $('doNo').value = genDoNo(); $('date').value = todayStr();
+  $('customer').value=''; $('phone').value=''; $('remarks').value='';
+  $('items').innerHTML=''; addRow(); clearSig(); $('err').textContent='';
+}
+$('newDo').onclick = () => { if (confirm('清空并开始新单？ Clear and start a new order?')) resetForm(); };
+
+// PDF
+function collect(){
+  const items = [...$('items').rows].map(r => ({
+    name: r.querySelector('.i-name').value.trim(),
+    qty: r.querySelector('.i-qty').value.trim(),
+    unit: r.querySelector('.i-unit').value.trim()
+  })).filter(i => i.name);
+  return { company:$('company').value.trim(), doNo:$('doNo').value.trim(), date:$('date').value,
+    customer:$('customer').value.trim(), phone:$('phone').value.trim(), remarks:$('remarks').value.trim(), items };
+}
+function validate(d){
+  if (!d.customer) return '请填写客户名称 Please enter customer name';
+  if (!d.date) return '请选择日期 Please select a date';
+  if (!d.items.length) return '请至少添加一项货品 Please add at least one item';
+  if (!hasSig) return '请客户签名 Customer signature required';
+  return '';
+}
+function trimmedSignature(){
+  // crop whitespace around the signature
+  const w=canvas.width, h=canvas.height, data=ctx.getImageData(0,0,w,h).data;
+  let x0=w,y0=h,x1=0,y1=0;
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(data[(y*w+x)*4+3]>0){ if(x<x0)x0=x; if(y<y0)y0=y; if(x>x1)x1=x; if(y>y1)y1=y; }
+  if (x1<x0) return canvas.toDataURL('image/png');
+  const m=10; x0=Math.max(0,x0-m); y0=Math.max(0,y0-m); x1=Math.min(w,x1+m); y1=Math.min(h,y1+m);
+  const c=document.createElement('canvas'); c.width=x1-x0; c.height=y1-y0;
+  c.getContext('2d').drawImage(canvas,x0,y0,c.width,c.height,0,0,c.width,c.height);
+  return c.toDataURL('image/png');
+}
+function buildDoc(d){
+  const totalQty = d.items.reduce((s,i)=> s + (parseFloat(i.qty)||0), 0);
+  const rows = d.items.map((i,n)=>`<tr><td style="text-align:center">${n+1}</td><td>${esc(i.name)}</td><td style="text-align:right">${esc(i.qty)}</td><td>${esc(i.unit)}</td></tr>`).join('');
+  $('pdfDoc').innerHTML = `
+    <div class="hd">${d.company?`<div class="co">${esc(d.company)}</div>`:''}
+      <div class="ti">提货单<small>DELIVERY ORDER</small></div></div>
+    <div class="meta">
+      <div><b>客户 Customer:</b> ${esc(d.customer)}</div>
+      <div><b>单号 DO No.:</b> ${esc(d.doNo)}</div>
+      <div><b>电话 Phone:</b> ${esc(d.phone||'-')}</div>
+      <div><b>日期 Date:</b> ${esc(d.date)}</div>
+    </div>
+    <table style="width:100%;border-collapse:collapse">
+      <thead><tr><th style="width:50px">#</th><th>货品 Item</th><th style="width:110px">数量 Qty</th><th style="width:110px">单位 Unit</th></tr></thead>
+      <tbody>${rows}
+        <tr><td colspan="2" style="text-align:right;font-weight:700">合计 Total</td><td style="text-align:right;font-weight:700">${totalQty||''}</td><td></td></tr>
+      </tbody>
+    </table>
+    ${d.remarks?`<div class="notes"><b>备注 Remarks:</b> ${esc(d.remarks)}</div>`:''}
+    <div class="decl">本人确认已收到以上货品，数量及状况良好。<br>I confirm receipt of the above goods in good order and condition.</div>
+    <div class="sign"><div class="box">
+      <img src="${trimmedSignature()}">
+      <div class="lbl">客户签名 Customer Signature<br>${esc(d.customer)} &nbsp;·&nbsp; ${esc(d.date)}</div>
+    </div></div>`;
+}
+async function makePdf(d){
+    buildDoc(d);
+    await new Promise(r => setTimeout(r, 50));
+    const shot = await html2canvas($('pdfDoc'), { scale:2, backgroundColor:'#fff' });
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ unit:'mm', format:'a4' });
+    const pw=210, ph=297, ih = shot.height*pw/shot.width;
+    const img = shot.toDataURL('image/jpeg', 0.92);
+    let y=0; pdf.addImage(img,'JPEG',0,0,pw,ih);
+    while (ih - (y+ph) > 1) { y+=ph; pdf.addPage(); pdf.addImage(img,'JPEG',0,-y,pw,ih); }
+    const safe = s => s.replace(/[\\/:*?"<>|\s]+/g,'_');
+    return { pdf, name: `${safe(d.doNo||'DO')}_${safe(d.customer)}_${d.date}.pdf` };
+}
+// Malaysian numbers: 012-3456789 -> 60123456789
+function waNumber(phone){
+  let n = phone.replace(/\D/g,''); if (!n) return '';
+  if (n.startsWith('0')) n = '6' + n;
+  return n;
+}
+async function run(btnId, busyText, action){
+  const d = collect(), msg = validate(d);
+  $('err').textContent = msg; if (msg) return;
+  if (!window.html2canvas || !window.jspdf){ $('err').textContent='PDF 组件加载失败，请检查网络 PDF library failed to load (needs internet)'; return; }
+  const btn=$(btnId), label=btn.textContent; btn.disabled=true; btn.textContent=busyText;
+  try { await action(d, await makePdf(d)); }
+  catch(e){ if (e.name !== 'AbortError') $('err').textContent = '失败 Failed: ' + e.message; }
+  finally { btn.disabled=false; btn.textContent=label; }
+}
+$('savePdf').onclick = () => run('savePdf', '生成中 Generating…', (d, {pdf, name}) => pdf.save(name));
+$('sharePdf').onclick = () => run('sharePdf', '准备中 Preparing…', async (d, {pdf, name}) => {
+  const text = `提货单 Delivery Order ${d.doNo} - ${d.customer} (${d.date})`;
+  const file = new File([pdf.output('blob')], name, { type:'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files:[file] })) {
+    // Phone / supported browsers: opens share sheet -> choose WhatsApp
+    await navigator.share({ files:[file], title:text, text });
+  } else {
+    // Fallback: download PDF, then open WhatsApp chat so user can attach it
+    pdf.save(name);
+    const num = waNumber(d.phone);
+    $('err').textContent = 'PDF 已下载，请在 WhatsApp 里附加该文件 PDF downloaded — attach it in WhatsApp';
+    window.open(`https://wa.me/${num}?text=${encodeURIComponent(text)}`, '_blank');
+  }
+});
+
+sizeCanvas(); resetForm();
+</script>
+</body>
+</html>
